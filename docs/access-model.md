@@ -82,6 +82,31 @@ python twin/twin.py init
 # twin/config/inventory.example.toml -> twin/config/inventory.toml
 ```
 
+### Шаг 1а. Рыба в inventory: заглушки вместо реальных адресов
+`inventory.toml` создаётся сразу заполненным заглушками по всем контурам
+(prod — 10 целей, preprod — 3, admin — 6, test — 2, плюс рабочий `local-lab`),
+чтобы структура реестра была видна до выдачи доступов.
+
+Как устроена защита от случайного запуска по заглушке:
+
+- маркер `REPLACE_ME` в полях `host`, `user` или `key_file` — признак рыбы;
+- `enabled = false` у всех заглушек — двойник откажет ещё на входе;
+- даже если поднять `enabled = true`, политика вернёт `target-placeholder`
+  (правило в `twin/lib/policy.py`, функция `placeholder_fields`);
+- `targets` помечает такие цели словом **рыба**.
+
+Найти все заглушки и заменить на реальные значения:
+
+```bash
+grep -n "REPLACE_ME" twin/config/inventory.toml
+# затем: host, user, key_file, tags, notes -> реальные; enabled = true
+python twin/twin.py targets
+```
+
+Адреса-заглушки взяты из диапазонов RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`,
+`203.0.113.0/24`) — они зарезервированы для документации и в сети не существуют,
+поэтому случайное подключение по ним невозможно.
+
 ### Шаг 2. Добавить цель
 ```toml
 [[target]]
@@ -190,6 +215,7 @@ ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o BatchMode=yes user@
 ## 8. Чек-лист перед выдачей доступа
 
 - [ ] Цель добавлена в `inventory.toml`, контур указан верно (не `lab` вместо `prod`).
+- [ ] Маркер `REPLACE_ME` из цели убран (`grep -n "REPLACE_ME" twin/config/inventory.toml` пуст для неё).
 - [ ] Ключ отдельный, лежит вне git, права ограничены.
 - [ ] `python twin/twin.py targets` показывает цель как `вкл`.
 - [ ] `python twin/twin.py exec --target <id> --cmd "uptime"` проходит в режиме read.
