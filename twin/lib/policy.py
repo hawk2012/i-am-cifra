@@ -115,6 +115,25 @@ def check_command(policy: Any, cmd: str, mode: str) -> Decision:
 
 
 # --------------------------------------------------------------------------
+# Цели-заглушки («рыба») в inventory
+# --------------------------------------------------------------------------
+PLACEHOLDER_MARKER = "REPLACE_ME"
+
+# Поля цели, в которых маркер означает «ещё не заменили на реальное значение»
+_PLACEHOLDER_FIELDS = ("host", "user", "key_file")
+
+
+def placeholder_fields(target: Any) -> list[str]:
+    """Поля цели, которые всё ещё содержат маркер заглушки REPLACE_ME."""
+    bad: list[str] = []
+    for name in _PLACEHOLDER_FIELDS:
+        value = str(getattr(target, name, "") or "")
+        if PLACEHOLDER_MARKER in value:
+            bad.append(name)
+    return bad
+
+
+# --------------------------------------------------------------------------
 # Право работать с конкретной целью в конкретном режиме
 # --------------------------------------------------------------------------
 def evaluate_target(
@@ -128,6 +147,15 @@ def evaluate_target(
     now: datetime | None = None,
 ) -> Decision:
     """Проверяет контурные требования: режим, подтверждение, окно, бэкап."""
+    stub = placeholder_fields(target)
+    if stub:
+        return Decision(
+            False,
+            f"Цель '{target.id}' — заглушка (рыба): поля {', '.join(stub)} содержат маркер "
+            f"{PLACEHOLDER_MARKER}. Замените их на реальные значения и включите цель.",
+            "target-placeholder",
+        )
+
     if not target.enabled:
         return Decision(False, f"Цель '{target.id}' отключена в inventory (enabled=false)", "target-disabled")
 

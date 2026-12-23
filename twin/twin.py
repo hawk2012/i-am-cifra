@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from dataclasses import replace as dc_replace
 import shutil
 import subprocess
 import sys
@@ -249,6 +250,8 @@ def cmd_targets(args) -> int:
     _p(f"{C_B}Цели ({len(items)}){C_END}")
     for t in items:
         state = _ok("вкл") if t.enabled else _fail("выкл")
+        if policy_mod.placeholder_fields(t):
+            state += _warn(" рыба")
         _p(f"  {t.id:<22} {state}  {t.contour:<8} tier{t.tier}  {t.transport:<5}  {t.host or '—'}:{t.port}  {t.name}")
         if t.notes:
             _p(f"  {'':<22} {C_DIM}{t.notes}{C_END}")
@@ -710,10 +713,30 @@ def cmd_selftest(_args) -> int:
     check("change: рестарт сервиса разрешён (не в deny)", d7, d7.reason)
 
     # 3. Контуры и окно работ
-    prod = next((t for t in inv.targets.values() if t.contour == "prod"), None)
-    if prod:
-        d8 = policy_mod.evaluate_target(policy, prod, "change", confirm=False, ticket="", backup_done=False)
+    prod_any = next((t for t in inv.targets.values() if t.contour == "prod"), None)
+    prod_real = next(
+        (t for t in inv.targets.values()
+         if t.contour == "prod" and not policy_mod.placeholder_fields(t)),
+        None,
+    )
+    if prod_real is None and prod_any is not None:
+        # В inventory прод может быть заглушками — тогда контурную логику
+        # проверяем на синтетической цели, чтобы проверка не терялась.
+        prod_real = dc_replace(prod_any, enabled=True, host="10.0.0.1", user="deploy",
+                               key_file="~/.ssh/id_ed25519")
+    if prod_real:
+        d8 = policy_mod.evaluate_target(policy, prod_real, "change", confirm=False, ticket="", backup_done=False)
         check("prod: change без подтверждения запрещён", not d8, d8.reason)
+
+    # 3a. Заглушка («рыба») в inventory блокируется, даже если enabled=true
+    stub = next((t for t in inv.targets.values() if policy_mod.placeholder_fields(t)), None)
+    if stub:
+        d_stub = policy_mod.evaluate_target(policy, dc_replace(stub, enabled=True), "read")
+        check(
+            "placeholder: заглушка блокируется",
+            not d_stub and d_stub.rule_id == "target-placeholder",
+            d_stub.reason[:90],
+        )
     lab = inv.targets.get("local-lab")
     if lab:
         d9 = policy_mod.evaluate_target(policy, lab, "read")

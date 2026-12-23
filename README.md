@@ -26,6 +26,10 @@ python twin/twin.py doctor
 # 2. Создать рабочий inventory (цели) из шаблона
 python twin/twin.py init
 #    -> отредактируйте twin/config/inventory.toml, заполнив свои серверы
+#    -> сейчас там «рыба»: 22 заглушки по контурам + рабочий local-lab.
+#       Найти заглушки:  grep -n "REPLACE_ME" twin/config/inventory.toml
+#       Заглушка блокируется политикой (target-placeholder), пока в host/user/key_file
+#       остаётся маркер REPLACE_ME, — даже при enabled = true.
 
 # 3. Самопроверка двойника (без сети, локально)
 python twin/twin.py selftest
