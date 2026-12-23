@@ -1,0 +1,81 @@
+id = "bluegreen-switch"
+title = "Переключение Blue-Green без простоя"
+skill = "docker-bluegreen-nginx"
+description = "Переводит трафик с blue на green (или обратно) через смену маршрута в Nginx с проверкой до и после. Откат — смена маршрута обратно и reload, за секунды."
+mode = "change"
+stop_on_error = true
+notes = """
+ВНИМАНИЕ: задача изменяет конфигурацию и перезагружает Nginx.
+Требуется: --mode change --yes --ticket <номер задачи/окна> --backup-done
+
+Порядок, который гарантирует ноль простоя:
+1. Убедиться, что зелёная версия ЖИВА и отвечает на health-эндпоинт. Переключаемся только
+   на проверенный контур.
+2. Снять копию конфигурационного файла с таймстампом — это и есть бэкап (шаг выполняется
+   автоматически, но --backup-done ставит владелец, подтвердив, что копия снята и проверена).
+3. Сменить маршрут.
+4. nginx -t — проверка синтаксиса ДО применения. Если тест не прошёл — STOP, ничего не применяли.
+5. nginx -s reload — плавная перезагрузка без разрыва соединений.
+6. Проверить health уже по продакшен-маршруту.
+
+ОТКАТ (занимает секунды):
+    python twin/twin.py exec --target <id> --mode change --yes --ticket <номер> --backup-done \
+      --cmd "sed -i 's/{{to}}/{{from}}/g' {{upstream_file}} && nginx -t && nginx -s reload"
+
+Требования к релизу, без которых переключение делать нельзя:
+- Новая версия обязана работать со СТАРОЙ схемой БД (expand-contract).
+- Миграции БД — отдельным регламентом, не в момент переключения.
+- Откат проверен заранее: маршрут можно вернуть в любую сторону.
+"""
+
+[[step]]
+id = "current-state"
+title = "Текущий маршрут (до переключения)"
+cmd = "grep -R -E 'server|upstream|proxy_pass' {{upstream_file}} | head -20"
+
+[[step]]
+id = "green-alive"
+title = "Зелёная версия отвечает до переключения"
+cmd = "curl -sS -o /dev/null -w 'green_code=%{http_code} time=%{time_total}s\\n' {{health_url}}"
+expect = "code=200"
+note = "Если зелёная не отвечает — переключение запрещено. Идём откатывать или чинить зелёный."
+
+[[step]]
+id = "backup-config"
+title = "Копия конфигурации с таймстампом"
+cmd = "cp -a {{upstream_file}} {{upstream_file}}.bak.$(date +%Y%m%d-%H%M%S)"
+note = "Откат возможен, только если копия есть."
+
+[[step]]
+id = "switch-route"
+title = "Смена маршрута"
+cmd = "sed -i 's/{{from}}/{{to}}/g' {{upstream_file}}"
+
+[[step]]
+id = "nginx-test"
+title = "Проверка синтаксиса nginx"
+cmd = "nginx -t"
+note = "Ошибка здесь = STOP. Конфигурация не применена, откатывать нечего."
+
+[[step]]
+id = "nginx-reload"
+title = "Плавная перезагрузка"
+cmd = "nginx -s reload"
+
+[[step]]
+id = "verify-after"
+title = "Продакшен-маршрут отвечает после переключения"
+cmd = "curl -sS -o /dev/null -w 'prod_code=%{http_code} time=%{time_total}s\\n' {{health_url}}"
+expect = "code=200"
+
+[[step]]
+id = "final-state"
+title = "Итоговый маршрут"
+cmd = "grep -R -E 'server|upstream|proxy_pass' {{upstream_file}} | head -20"
+
+[[step]]
+id = "cleanup-temp"
+title = "Удаление временных файлов (Definition of Done)"
+cmd = "find /tmp -maxdepth 1 -name 'twin-*' -mmin +60 -ls | head -10"
+allow_fail = true
+note = "Показывает временные файлы двойника старше часа. Удаляются вручную после проверки."

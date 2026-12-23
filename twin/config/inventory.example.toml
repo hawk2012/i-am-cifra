@@ -1,0 +1,194 @@
+# Реестр целей цифрового двойника — ШАБЛОН.
+#
+# Как пользоваться:
+#   1. Скопируйте файл:  twin/config/inventory.example.toml  ->  twin/config/inventory.toml
+#      (рабочий inventory.toml исключён из git — реальные адреса и пути к ключам
+#       в репозиторий не попадают)
+#   2. Раскомментируйте и заполните свои цели.
+#   3. Проверьте:  python twin/twin.py doctor
+#                   python twin/twin.py targets
+#
+# Поля цели:
+#   id            — уникальный короткий идентификатор (используется в CLI)
+#   name          — человекочитаемое имя
+#   contour       — prod | preprod | admin | test | lab   (задаёт политику из policy.toml)
+#   tier          — 1 (критичный, под SLO) | 2 | 3
+#   transport     — ssh | local
+#   host / port   — адрес и порт (для transport = local не нужны)
+#   user          — учётная запись
+#   key_file      — путь к приватному ключу; "~" раскрывается. Пусто = ключ из ssh-agent
+#   sudo          — "sudo " префикс для изменяющих команд (по умолчанию пусто)
+#   allowed_modes — режимы, которые этой цели вообще разрешены
+#   tags          — метки для отбора: ["core-api", "mssql"]
+#   enabled       — false = цель есть в реестре, но недоступна к выполнению
+#   notes         — что нужно знать перед работой
+
+[defaults]
+transport = "ssh"
+port = 22
+sudo = ""
+allowed_modes = ["read", "change"]
+enabled = true
+
+# ==================================================================
+# ЛОКАЛЬНЫЙ СТЕНД — единственный цели, доступные сразу после копирования.
+# Используется для smoke-теста двойника и отладки task-паков.
+# ==================================================================
+[[target]]
+id = "local-lab"
+name = "Локальный стенд (рабочий ПК)"
+contour = "lab"
+tier = 3
+transport = "local"
+tags = ["lab", "smoke"]
+notes = "Выполняет команды на этом же ПК через Git Bash. Безопасный контур для отладки."
+
+# ==================================================================
+# ПРИМЕРЫ — раскомментируйте и заполните под свою инфраструктуру.
+# Структура повторяет контуры paylater.uz: прод / PreProd / админ / тест.
+# ==================================================================
+
+# --- Промышленный контур -------------------------------------------
+# [[target]]
+# id = "prod-app-01"
+# name = "Core API, узел 1"
+# contour = "prod"
+# tier = 1
+# host = "10.10.20.11"
+# user = "deploy"
+# key_file = "~/.ssh/id_ed25519_paylater"
+# tags = ["core-api", "docker", "nginx"]
+# notes = "Прод. Изменения только в окно работ (policy.toml -> prod_window). Бэкап обязателен."
+# enabled = false
+#
+# [[target]]
+# id = "prod-mssql-01"
+# name = "MSSQL, основная БД"
+# contour = "prod"
+# tier = 1
+# host = "10.10.20.31"
+# user = "sqladmin"
+# key_file = "~/.ssh/id_ed25519_paylater"
+# tags = ["mssql", "dwh"]
+# notes = "8 ядер / 16 ГБ, CPU до 700 %. Резервное копирование БД — приоритет №1."
+# enabled = false
+#
+# [[target]]
+# id = "prod-lb-01"
+# name = "Nginx, точка входа Blue-Green"
+# contour = "prod"
+# tier = 1
+# host = "10.10.20.5"
+# user = "deploy"
+# key_file = "~/.ssh/id_ed25519_paylater"
+# tags = ["nginx", "bluegreen", "tls"]
+# notes = "Переключение трафика = смена upstream + nginx -s reload. Откат за секунды."
+# enabled = false
+
+# --- PreProd --------------------------------------------------------
+# [[target]]
+# id = "preprod-app-01"
+# name = "PreProd, приложение"
+# contour = "preprod"
+# tier = 2
+# host = "10.10.7.11"
+# user = "deploy"
+# key_file = "~/.ssh/id_ed25519_paylater"
+# tags = ["core-api", "docker"]
+# notes = "Здесь обкатываем релиз перед прод-окном."
+# enabled = false
+
+# --- Административный контур ---------------------------------------
+# [[target]]
+# id = "admin-vault-01"
+# name = "Vault KV v2"
+# contour = "admin"
+# tier = 1
+# host = "10.10.8.10"
+# user = "vaultadmin"
+# key_file = "~/.ssh/id_ed25519_vault"
+# tags = ["vault", "secrets", "pki"]
+# notes = "Ротация секретов и выдача доступов. Доступ по MFA."
+# enabled = false
+#
+# [[target]]
+# id = "admin-keycloak-01"
+# name = "Keycloak, SSO и MFA"
+# contour = "admin"
+# tier = 1
+# host = "10.10.8.12"
+# user = "ssoadmin"
+# key_file = "~/.ssh/id_ed25519_sso"
+# tags = ["keycloak", "mfa", "rbac"]
+# enabled = false
+#
+# [[target]]
+# id = "admin-mon-01"
+# name = "Мониторинг: Prometheus + Grafana + Zabbix"
+# contour = "admin"
+# tier = 2
+# host = "10.10.8.20"
+# user = "monitor"
+# key_file = "~/.ssh/id_ed25519_mon"
+# tags = ["prometheus", "grafana", "zabbix", "slo"]
+# enabled = false
+#
+# [[target]]
+# id = "admin-logs-01"
+# name = "Логи: Loki / Graylog / ELK"
+# contour = "admin"
+# tier = 2
+# host = "10.10.8.22"
+# user = "logs"
+# key_file = "~/.ssh/id_ed25519_logs"
+# tags = ["loki", "graylog", "elk"]
+# enabled = false
+
+# --- Тестовый контур -----------------------------------------------
+# [[target]]
+# id = "test-k8s-01"
+# name = "Kubernetes, тестовый контур"
+# contour = "test"
+# tier = 3
+# host = "10.10.5.10"
+# user = "k8sadmin"
+# key_file = "~/.ssh/id_ed25519_test"
+# tags = ["kubernetes", "test"]
+# notes = "Kubernetes — проектирование и тестовые контуры. Прод держится на Docker + Nginx."
+# enabled = false
+#
+# [[target]]
+# id = "test-dwh-01"
+# name = "DWH, тестовая нагрузка"
+# contour = "test"
+# tier = 3
+# host = "10.10.5.30"
+# user = "dwh"
+# key_file = "~/.ssh/id_ed25519_test"
+# tags = ["dwh", "mssql"]
+# enabled = false
+
+# --- Гипервизоры и облачные площадки -------------------------------
+# [[target]]
+# id = "proxmox-ha-01"
+# name = "Proxmox VE, HA-кластер"
+# contour = "admin"
+# tier = 1
+# host = "10.10.8.40"
+# user = "root"
+# key_file = "~/.ssh/id_ed25519_pve"
+# tags = ["proxmox", "ha", "virtualization"]
+# notes = "Работы с ВМ — только через окно и с проверкой кворума HA."
+# enabled = false
+#
+# [[target]]
+# id = "openstack-mgr-01"
+# name = "OpenStack, управляющий узел"
+# contour = "admin"
+# tier = 1
+# host = "10.10.8.41"
+# user = "openstack"
+# key_file = "~/.ssh/id_ed25519_osp"
+# tags = ["openstack", "iaas"]
+# notes = "46 ВМ, 145 vCPU, 345 ГБ RAM, 7,3 ТБ дисков. Квоты проверять до создания ВМ."
+# enabled = false

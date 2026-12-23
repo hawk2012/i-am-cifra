@@ -1,0 +1,275 @@
+# Политика выполнения задач цифровым двойником Губина М.С.
+# Действует на все цели. Обход невозможен флагами CLI — только сознательной правкой
+# этого файла, и каждое срабатывание фиксируется в аудит-журнале.
+
+[meta]
+version = "1.0"
+owner = "Михаил Губин"
+updated = "2026-12-22"
+
+# ------------------------------------------------------------------
+# Поведение по умолчанию
+# ------------------------------------------------------------------
+[default]
+mode = "read"            # read | change
+dry_run = true           # если команда поддерживает --dry-run/--check, сначала прогоняем его
+timeout_sec = 900        # жёсткий лимит на один шаг
+keep_temp = false        # временные файлы (локально и на цели) удаляем всегда
+
+[ssh]
+# Стандарт проекта: соединение по SSH через PowerShell с игнорированием ключей хоста.
+shell = "powershell"
+shell_args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
+host_key_options = [
+  "StrictHostKeyChecking=no",
+  "UserKnownHostsFile=NUL",
+]
+base_options = [
+  "BatchMode=yes",
+  "LogLevel=ERROR",
+]
+connect_timeout_sec = 15
+server_alive_interval_sec = 10
+server_alive_count_max = 3
+
+# ------------------------------------------------------------------
+# Контуры: что вообще разрешено в каждом
+# ------------------------------------------------------------------
+[contour.prod]
+title = "Промышленный контур"
+allowed_modes = ["read", "change"]
+require_confirm = true      # явное подтверждение владельца
+require_window = true       # только внутри окна работ
+require_backup = true       # бэкап до изменения обязателен
+max_parallel = 1
+
+[contour.preprod]
+title = "PreProd"
+allowed_modes = ["read", "change"]
+require_confirm = true
+require_window = false
+require_backup = false
+
+[contour.admin]
+title = "Административный контур (Vault, Keycloak, мониторинг, логи)"
+allowed_modes = ["read", "change"]
+require_confirm = true
+require_window = false
+require_backup = true
+
+[contour.test]
+title = "Тестовый контур"
+allowed_modes = ["read", "change"]
+require_confirm = false
+require_window = false
+require_backup = false
+
+[contour.lab]
+title = "Локальный стенд / рабочий ПК"
+allowed_modes = ["read", "change"]
+require_confirm = false
+require_window = false
+require_backup = false
+
+# ------------------------------------------------------------------
+# Окна работ для прода (по умолчанию — узкие)
+# weekday: 0=понедельник ... 6=воскресенье
+# ------------------------------------------------------------------
+[prod_window]
+enabled = true
+timezone = "Asia/Tashkent"   # контур paylater.uz
+
+[[prod_window.slot]]
+weekday = 6
+start = "02:00"
+end = "06:00"
+note = "Ночь вс-пн, основное окно релизов и работ с БД"
+
+[[prod_window.slot]]
+weekday = 3
+start = "01:00"
+end = "03:00"
+note = "Экстренные работы, только с согласованием"
+
+# ------------------------------------------------------------------
+# Запреты. Совпадение по регулярному выражению = шаг не выполняется.
+# Срабатывание фиксируется в аудит-журнале как blocked.
+# ------------------------------------------------------------------
+[[deny]]
+id = "rm-force"
+pattern = "\\brm\\s+(-[a-zA-Z]+\\s+)*-[a-zA-Z]*[rRfF][a-zA-Z]*\\s+(/(\\s|$)|/(etc|var|usr|boot|root|home|opt|srv)\\b|/\\*)"
+reason = "Рекурсивное принудительное удаление системных путей"
+
+[[deny]]
+id = "mkfs"
+pattern = "mkfs(\\.[a-z0-9]+)?\\s+"
+reason = "Создание файловой системы"
+
+[[deny]]
+id = "dd-device"
+pattern = "dd\\s+[^|;&]*of=/dev/[a-z]"
+reason = "Запись побайтово на блочное устройство"
+
+[[deny]]
+id = "power-off"
+pattern = "(^|[;&|]\\s*)(shutdown|reboot|poweroff|halt)\\b"
+reason = "Выключение или перезагрузка хоста"
+
+[[deny]]
+id = "fw-flush"
+pattern = "(iptables\\s+(-F|--flush)|nft\\s+flush|ufw\\s+disable)"
+reason = "Сброс правил межсетевого экрана"
+
+[[deny]]
+id = "drop-db"
+pattern = "(?i)(DROP\\s+DATABASE|DROP\\s+TABLE|TRUNCATE\\s+TABLE)"
+reason = "Уничтожение данных в БД"
+
+[[deny]]
+id = "user-remove"
+pattern = "(^|[;&|]\\s*)(userdel|deluser|groupdel)\\b"
+reason = "Удаление учётной записи"
+
+[[deny]]
+id = "chmod-777"
+pattern = "chmod\\s+-R\\s+(777|a=rwx)"
+reason = "Широкие права на каталог"
+
+[[deny]]
+id = "audit-off"
+pattern = "(systemctl\\s+(stop|disable)\\s+auditd|auditctl\\s+-D|service\\s+auditd\\s+stop)"
+reason = "Отключение аудита запрещено"
+
+[[deny]]
+id = "history-clear"
+pattern = "history\\s+-c"
+reason = "Затирание истории команд"
+
+[[deny]]
+id = "tf-state-danger"
+pattern = "terraform\\s+(force-unlock|state\\s+push|state\\s+rm)"
+reason = "Обход регламента: force-unlock и правка state только по процедуре (AGENTS.md, раздел 5)"
+
+[[deny]]
+id = "monitor-off"
+pattern = "(systemctl\\s+(stop|disable)\\s+(zabbix-agent|node_exporter|prometheus|alertmanager)|pkill\\s+-f\\s+(zabbix|node_exporter))"
+reason = "Отключение мониторинга и алертов"
+
+[[deny]]
+id = "curl-pipe-bash"
+pattern = "curl\\s+[^|]*\\|\\s*(sudo\\s+)?(ba)?sh\\b"
+reason = "Выполнение кода из сети без проверки"
+
+[[deny]]
+id = "ssh-keys-wipe"
+pattern = "rm\\s+-rf?\\s+[\"']?~?/?\\.ssh\\b"
+reason = "Удаление ключей SSH"
+
+# ------------------------------------------------------------------
+# Команды, разрешённые в режиме read без отдельного согласия.
+# Используются task-паками и триажем инцидентов.
+# ------------------------------------------------------------------
+[allow_read]
+prefixes = [
+  "uptime", "date", "hostnamectl", "uname", "who", "w ", "last ", "pwd",
+  "python --version", "python3 --version", "git --version",
+  "df ", "du ", "free ", "top -bn", "vmstat ", "iostat ", "mpstat ",
+  "ps ", "ss ", "netstat ", "ip ", "cat /proc/", "cat /etc/", "lscpu", "lsblk", "lsmod",
+  "systemctl status", "systemctl list-", "systemctl is-", "journalctl",
+  "dmesg", "tail ", "head ", "grep ", "awk ", "sed -n", "find ", "ls ",
+  "sort ", "uniq ", "cut ", "tr ", "wc ", "stat ", "readlink ", "echo ", "printf ",
+  "nginx -t", "nginx -v", "docker ps", "docker images", "docker inspect",
+  "docker logs", "docker stats --no-stream", "kubectl get", "kubectl describe",
+  "kubectl top", "openssl ", "nmap ", "curl -sS -I", "curl -s -I",
+  "curl -sS -o /dev/null", "curl -s -o /dev/null",
+  "ping ", "traceroute", "dig ", "host ", "nslookup",
+  "sqlcmd -Q", "psql -c", "mongo --eval", "getent ", "id ", "groups ",
+  "sestatus", "getenforce", "aa-status", "cscli ", "trivy ",
+  "vault kv get", "vault policy", "vault read", "vault status",
+  "git status", "git log", "git diff", "terraform plan", "terraform show",
+  "ansible-inventory", "aws s3 ls", "mc ls",
+]
+
+# ------------------------------------------------------------------
+# Инструменты и их автоустановка (Windows)
+# Проверка: python twin/twin.py doctor ; установка: --install
+# ------------------------------------------------------------------
+[[tool]]
+name = "ssh"
+purpose = "Подключение к целям по SSH"
+manager = "built-in"
+install = ""
+critical = true
+
+[[tool]]
+name = "powershell"
+purpose = "Оболочка для SSH-соединений по стандарту проекта"
+manager = "built-in"
+install = ""
+critical = true
+
+[[tool]]
+name = "python"
+purpose = "Оркестратор двойника, отчёты, автоматизация"
+manager = "built-in"
+install = ""
+critical = true
+
+[[tool]]
+name = "git"
+purpose = "Версионирование конфигурации и кода двойника"
+manager = "built-in"
+install = ""
+critical = true
+
+[[tool]]
+name = "openssl"
+purpose = "Проверка TLS, сертификатов, цепочек доверия"
+manager = "msys2"
+install = "pacman -S openssl"
+critical = false
+
+[[tool]]
+name = "nmap"
+purpose = "Сетевая проверка портов и сервисов, аудит узлов"
+manager = "winget"
+install = "winget install --id Insecure.Nmap -e --accept-source-agreements --accept-package-agreements"
+critical = false
+
+[[tool]]
+name = "curl"
+purpose = "HTTP-проверки, smoke-тесты сервисов"
+manager = "built-in"
+install = ""
+critical = false
+
+[[tool]]
+name = "terraform"
+purpose = "IaC-задачи, работа с state"
+manager = "winget"
+install = "winget install --id Hashicorp.Terraform -e --accept-source-agreements --accept-package-agreements"
+critical = false
+
+[[tool]]
+name = "kubectl"
+purpose = "Работа с тестовыми контурами Kubernetes"
+manager = "winget"
+install = "winget install --id Kubernetes.kubectl -e --accept-source-agreements --accept-package-agreements"
+critical = false
+
+# ------------------------------------------------------------------
+# Аудит и отчёты
+# ------------------------------------------------------------------
+[audit]
+file = "twin/audit/runs.jsonl"
+redact_patterns = [
+  "(?i)(password|passwd|pwd)\\s*[=:]\\s*\\S+",
+  "(?i)(token|secret|api[_-]?key|authorization)\\s*[=:]\\s*\\S+",
+  "-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----",
+]
+max_output_chars = 20000
+
+[report]
+dir = "reports"
+signature = "Михаил Губин"
+language = "ru"

@@ -1,0 +1,68 @@
+id = "logs-triage"
+title = "Разбор логов: найти причину инцидента"
+skill = "logs-loki-elk-graylog"
+description = "Собирает логи по юниту, ядру и системе за указанный период. Правило двойника: причина ищется в логах, а не перезапуском."
+mode = "read"
+stop_on_error = false
+notes = """
+Передача параметров:
+    python twin/twin.py run logs-triage --target <id> --var unit=core-api
+
+Порядок разбора (принцип «причина в логах»):
+1. Определите время инцидента с точностью до минуты — по симптому пользователя, а не по времени срабатывания алерта.
+2. Смотрите окно ±10 минут вокруг него.
+3. Ищите не «ошибки», а ПЕРВУЮ ошибку в цепочке: последующие обычно следствия.
+4. Фиксируйте артефакты: время, юнит, сообщение, стек. Перезапуск до фиксации стирает причину.
+5. Для контейнеров логи приложения — в docker logs; для системных событий — journalctl.
+
+Если в журнале пусто — проверьте, не настроен ли сбор в Loki/Graylog/ELK и не переполнен ли
+диск под журналами (task disk-pressure).
+"""
+
+[[step]]
+id = "unit-window"
+title = "Журнал указанного юнита"
+cmd = "journalctl -u {{unit}} -n 200 --no-pager"
+allow_fail = true
+
+[[step]]
+id = "unit-errors"
+title = "Только ошибки по юниту"
+cmd = "journalctl -u {{unit}} -p err -n 80 --no-pager"
+allow_fail = true
+
+[[step]]
+id = "system-errors"
+title = "Ошибки системы"
+cmd = "journalctl -p err -n 60 --no-pager"
+
+[[step]]
+id = "since"
+title = "События за последние 2 часа"
+cmd = "journalctl --since '2 hours ago' -p warning --no-pager | tail -60"
+allow_fail = true
+
+[[step]]
+id = "kernel"
+title = "Сообщения ядра"
+cmd = "dmesg | tail -40"
+allow_fail = true
+
+[[step]]
+id = "oom"
+title = "Признаки вытеснения процессов (OOM)"
+cmd = "journalctl -k --no-pager | grep -i -E 'out of memory|oom-killer|killed process' | tail -20"
+allow_fail = true
+
+[[step]]
+id = "container-logs"
+title = "Логи контейнеров (последние)"
+cmd = "docker logs --tail 100 {{unit}} 2>&1"
+allow_fail = true
+note = "Если unit — имя контейнера. Для systemd-сервисов шаг просто не найдёт контейнер."
+
+[[step]]
+id = "log-disk"
+title = "Размер журналов (не переполнен ли диск)"
+cmd = "journalctl --disk-usage"
+allow_fail = true

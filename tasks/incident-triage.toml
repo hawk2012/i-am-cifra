@@ -1,0 +1,76 @@
+id = "incident-triage"
+title = "Триаж инцидента: факты за 5 минут"
+skill = "incident-management"
+description = "Собирает первичные факты по хосту при инциденте: нагрузка, память, диск, процессы, сеть, упавшие юниты, ошибки в журнале. Только чтение, ничего не меняет."
+mode = "read"
+stop_on_error = false
+notes = """
+Как читать результат:
+1. Сначала симптом для пользователя, потом цифры. Если сервис отвечает — инцидент не в хосте.
+2. load average > числа ядер и растёт — ищите, кто ест CPU (шаг «Топ процессов»).
+3. free -m: если available < 10 % — смотрите OOM в dmesg и журнале.
+4. df: > 80 % — стоп, это алерт ёмкости; > 90 % — инцидент.
+5. systemctl failed — перечислить и разобрать каждый юнит отдельно (runbooks/incident-triage.md).
+6. Не перезапускайте сервис до сбора фактов: перезапуск стирает причину.
+"""
+
+[[step]]
+id = "uptime"
+title = "Аптайм и load average"
+cmd = "uptime"
+note = "Сравнить load average с числом ядер (шаг «Процессор»)."
+
+[[step]]
+id = "loadavg"
+title = "Load average из ядра"
+cmd = "cat /proc/loadavg"
+
+[[step]]
+id = "cpu"
+title = "Процессор: модель и ядра"
+cmd = "lscpu | grep -E 'Model name|^CPU\\(s\\)'"
+
+[[step]]
+id = "mem"
+title = "Память"
+cmd = "free -m"
+note = "Смотреть колонку available, а не free."
+
+[[step]]
+id = "disk"
+title = "Диски"
+cmd = "df -h -x tmpfs -x devtmpfs"
+note = "Порог внимания 80 %, инцидент 90 %."
+
+[[step]]
+id = "top"
+title = "Топ процессов по CPU"
+cmd = "ps -eo pid,ppid,pcpu,pmem,etime,comm --sort=-pcpu | head -15"
+
+[[step]]
+id = "net"
+title = "Сводка по сетевым соединениям"
+cmd = "ss -s"
+
+[[step]]
+id = "failed-units"
+title = "Упавшие systemd-юниты"
+cmd = "systemctl list-units --state=failed --no-pager"
+
+[[step]]
+id = "journal-errors"
+title = "Ошибки в системном журнале"
+cmd = "journalctl -p err -n 40 --no-pager"
+
+[[step]]
+id = "dmesg"
+title = "Ядро: последние сообщения (OOM, диск, сеть)"
+cmd = "dmesg | tail -20"
+allow_fail = true
+note = "На части хостов dmesg недоступен без root — это нормально."
+
+[[step]]
+id = "containers"
+title = "Контейнеры (если хост на Docker)"
+cmd = "docker ps"
+allow_fail = true

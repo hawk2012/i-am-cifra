@@ -1,0 +1,78 @@
+id = "disk-pressure"
+title = "Разбор «мало места»: что именно съело диск"
+skill = "linux-ops"
+description = "Пошагово находит источник роста диска: крупные каталоги, крупные файлы, разросшиеся журналы, inode, удалённые но открытые файлы."
+mode = "read"
+stop_on_error = false
+notes = """
+Типовые причины роста диска на проде (по частоте):
+1. Журналы: /var/log, journal, логи контейнеров (/var/lib/docker/containers/*-json.log).
+2. Удалённые, но открытые процессы файлы: место не освобождается, пока держит дескриптор.
+3. Временные файлы: /tmp, /var/tmp, каталоги загрузок и экспортов.
+4. Резервные копии, снятые не туда.
+5. Базы данных: дампы, транзакционные логи, файлы подкачки.
+
+Правило: сначала найти источник, потом удалять. Удаление «наугад» в проде — это потеря данных.
+Удаление журналов — только через journalctl --vacuum-* или logrotate, а не rm под работающим
+сервисом: иначе процесс продолжит писать в удалённый inode и место не вернётся.
+"""
+
+[[step]]
+id = "df"
+title = "Фактическое заполнение filesystem'ов"
+cmd = "df -h -x tmpfs -x devtmpfs"
+
+[[step]]
+id = "df-inode"
+title = "Заполнение inode"
+cmd = "df -i -x tmpfs -x devtmpfs"
+note = "Если место есть, а inode кончились — виноваты мелкие файлы (сессии, кэш, очереди)."
+
+[[step]]
+id = "root-top"
+title = "Крупнейшие каталоги в корне"
+cmd = "du -xh --max-depth=1 / 2>/dev/null | sort -h | tail -15"
+allow_fail = true
+
+[[step]]
+id = "var-log"
+title = "Размер /var/log"
+cmd = "du -sh /var/log 2>/dev/null"
+allow_fail = true
+
+[[step]]
+id = "log-files"
+title = "Крупнейшие файлы в /var/log"
+cmd = "find /var/log -type f -size +50M -ls | head -20"
+allow_fail = true
+
+[[step]]
+id = "journal-usage"
+title = "Занято journald"
+cmd = "journalctl --disk-usage"
+allow_fail = true
+
+[[step]]
+id = "docker-logs"
+title = "Логи контейнеров"
+cmd = "du -sh /var/lib/docker/containers 2>/dev/null"
+allow_fail = true
+
+[[step]]
+id = "big-files"
+title = "Файлы крупнее 500 МБ по всей системе"
+cmd = "find / -xdev -type f -size +500M -ls 2>/dev/null | head -20"
+allow_fail = true
+
+[[step]]
+id = "deleted-open"
+title = "Удалённые, но открытые процессы файлы"
+cmd = "grep -l '(deleted)' /proc/*/maps 2>/dev/null | head -20"
+allow_fail = true
+note = "Процесс держит дескриптор удалённого файла. Место вернётся только после перезапуска процесса."
+
+[[step]]
+id = "tmp"
+title = "Временные каталоги"
+cmd = "du -sh /tmp /var/tmp 2>/dev/null"
+allow_fail = true

@@ -1,0 +1,33 @@
+# Временные артефакты
+_tmp_txt/
+_tmp_*/
+*.tmp
+*.bak
+*~
+
+# Исходные резюме: личные данные, в историю git не коммитим (лежат локально)
+resumes/
+
+# Артефакты прогона двойника (аудит и отчёты — локальные, в репозиторий не идут)
+twin/audit/*.jsonl
+twin/audit/*.lock
+reports/*.html
+reports/*.json
+
+# Секреты и реальные доступы. Только *.example в репозитории.
+twin/config/inventory.toml
+twin/secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.env
+.env.*
+
+# Кэш Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/

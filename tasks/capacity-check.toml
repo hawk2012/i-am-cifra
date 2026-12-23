@@ -1,0 +1,68 @@
+id = "capacity-check"
+title = "Проверка ёмкости хоста"
+skill = "capacity-planning"
+description = "Снимает загрузку CPU/RAM/диска/сети и крупнейших потребителей. Основа ежемесячной сверки «факт против цели» и алертов по ёмкости 80 %."
+mode = "read"
+stop_on_error = false
+notes = """
+Как читать результат:
+- CPU: load average / число ядер. Устойчиво > 0.8 — ёмкости осталось мало.
+- Память: available. < 20 % — риск OOM; смотреть, кто потребляет (шаг «Топ процессов»).
+- Диск: > 80 % — повод для алерта и плана, > 90 % — инцидент.
+- inode: df -i. Кончились inode при свободном месте — классическая ловушка мелких файлов.
+- Сеть: ss -s — число соединений; рост TIME_WAIT/ESTABLISHED к тысячам — проверить лимиты и conntrack.
+- Если хост — БД MSSQL 8 ядер/16 ГБ при CPU 700 % — это не «норма», это дефицит ёмкости:
+  вариант 1 — вертикальное расширение (16 ядер/64 ГБ), вариант 2 — резервирование БД.
+"""
+
+[[step]]
+id = "cpu"
+title = "Процессор"
+cmd = "lscpu | grep -E 'Model name|^CPU\\(s\\)|MHz'"
+
+[[step]]
+id = "load"
+title = "Аптайм и нагрузка"
+cmd = "uptime"
+
+[[step]]
+id = "mem"
+title = "Память"
+cmd = "free -m"
+
+[[step]]
+id = "disk"
+title = "Дисковое пространство"
+cmd = "df -h -x tmpfs -x devtmpfs"
+
+[[step]]
+id = "inode"
+title = "inode"
+cmd = "df -i -x tmpfs -x devtmpfs"
+
+[[step]]
+id = "vmstat"
+title = "vmstat: CPU, память, swap, IO"
+cmd = "vmstat 1 3"
+
+[[step]]
+id = "iostat"
+title = "Дисковые задержки (iostat)"
+cmd = "iostat -xz 1 2"
+allow_fail = true
+note = "Если iostat не установлен — шаг пропускается, это не ошибка."
+
+[[step]]
+id = "top"
+title = "Топ процессов по CPU"
+cmd = "ps -eo pid,ppid,pcpu,pmem,etime,comm --sort=-pcpu | head -15"
+
+[[step]]
+id = "var-top"
+title = "Крупнейшие каталоги в /var"
+cmd = "du -xh --max-depth=1 /var 2>/dev/null | sort -h | tail -12"
+
+[[step]]
+id = "sockets"
+title = "Сетевые соединения"
+cmd = "ss -s"

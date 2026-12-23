@@ -1,0 +1,72 @@
+id = "tls-audit"
+title = "Аудит TLS на узле"
+skill = "tls-hardening"
+description = "Проверяет сертификат, протоколы и шифр-наборы на узле. Ищет TLS 1.0/1.1 и 3DES — то, что выводится в первую очередь при аудите ИБ."
+mode = "read"
+stop_on_error = false
+notes = """
+Передача параметров:
+    python twin/twin.py run tls-audit --target <id> --var tls_host=paylater.uz --var tls_port=443
+
+Что ищем:
+- Сертификат: срок действия (dates), кто выдал (issuer), соответствие имени (subjectAltName).
+- TLS 1.1 и ниже: если рукопожатие проходит — нарушение, выводим.
+- 3DES и слабые наборы: если проходят — нарушение.
+- ssl_protocols / ssl_ciphers в конфиге nginx: должны быть только TLSv1.2 TLSv1.3 и современные наборы.
+Каждый вывод фиксируется как доказательство для регулятора: скан + дата + узел.
+"""
+
+[[step]]
+id = "openssl-version"
+title = "Версия OpenSSL (чем проверяем)"
+cmd = "openssl version -a"
+
+[[step]]
+id = "nginx-version"
+title = "Версия nginx"
+cmd = "nginx -v"
+allow_fail = true
+
+[[step]]
+id = "listener"
+title = "Кто слушает 443"
+cmd = "ss -tlnp | grep ':443'"
+allow_fail = true
+
+[[step]]
+id = "cert"
+title = "Сертификат: срок, издатель, имена"
+cmd = "echo | openssl s_client -connect {{tls_host}}:{{tls_port}} -servername {{tls_host}} 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName"
+expect = "Not After"
+
+[[step]]
+id = "chain"
+title = "Цепочка и код рукопожатия"
+cmd = "echo | openssl s_client -connect {{tls_host}}:{{tls_port}} -servername {{tls_host}} 2>/dev/null | grep -E 'Protocol|Cipher|Verify return code|depth='"
+allow_fail = true
+
+[[step]]
+id = "tls11"
+title = "Попытка рукопожатия TLS 1.1 (должна быть отклонена)"
+cmd = "echo | openssl s_client -connect {{tls_host}}:{{tls_port}} -tls1_1 2>&1 | grep -E 'Protocol|Cipher is|alert|error' | head -5"
+allow_fail = true
+note = "Если рукопожатие прошло — TLS 1.1 включён, это нарушение. Выводим в отчёт и закрываем."
+
+[[step]]
+id = "tls10"
+title = "Попытка TLS 1.0 (должна быть отклонена)"
+cmd = "echo | openssl s_client -connect {{tls_host}}:{{tls_port}} -tls1 2>&1 | grep -E 'Protocol|Cipher is|alert|error' | head -5"
+allow_fail = true
+
+[[step]]
+id = "3des"
+title = "Попытка соединения на 3DES (должна быть отклонена)"
+cmd = "echo | openssl s_client -connect {{tls_host}}:{{tls_port}} -tls1_2 -cipher '3DES' 2>&1 | grep -E 'Cipher is|alert|error' | head -5"
+allow_fail = true
+
+[[step]]
+id = "nginx-conf"
+title = "Протоколы и наборы в конфиге nginx"
+cmd = "grep -R -E 'ssl_protocols|ssl_ciphers' /etc/nginx/ 2>/dev/null | head -20"
+allow_fail = true
+note = "Норма: ssl_protocols TLSv1.2 TLSv1.3; наборы — только AEAD (ECDHE+AES-GCM/CHACHA20)."

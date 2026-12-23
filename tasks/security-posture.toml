@@ -1,0 +1,87 @@
+id = "security-posture"
+title = "Быстрая проверка состояния ИБ на узле"
+skill = "crowdsec-hardening"
+description = "Снимает базовую картину защищённости хоста: открытые порты, настройки SSH, состояние CrowdSec, версии TLS, режим SELinux/AppArmor. Доказательная база для аудита ИБ."
+mode = "read"
+stop_on_error = false
+notes = """
+Назначение: быстрая сверка перед аудитом и после любых изменений.
+Каждый шаг даёт доказательство для регулятора: вывод команды + дата + узел.
+
+Что должно быть:
+- SSH: PermitRootLogin no, PasswordAuthentication no, PubkeyAuthentication yes.
+- Порты: только те, что нужны. Всё лишнее — закрыть и записать в реестр рисков.
+- CrowdSec: активен и принимает решения (cscli decisions list не пуст или осознанно пуст).
+- TLS: только 1.2/1.3 (детали — task tls-audit).
+- Мандатное разграничение: SELinux enforcing или AppArmor profiles loaded.
+"""
+
+[[step]]
+id = "os"
+title = "Операционная система"
+cmd = "cat /etc/os-release"
+
+[[step]]
+id = "kernel"
+title = "Версия ядра"
+cmd = "uname -r"
+
+[[step]]
+id = "listeners"
+title = "Открытые порты и процессы"
+cmd = "ss -tlnp"
+
+[[step]]
+id = "ssh-config"
+title = "Ключевые настройки SSH"
+cmd = "grep -E '^(PermitRootLogin|PasswordAuthentication|PubkeyAuthentication|Port|MaxAuthTries)' /etc/ssh/sshd_config"
+allow_fail = true
+note = "Отсутствие строк = используется значение по умолчанию; проверьте include-файлы."
+
+[[step]]
+id = "ssh-includes"
+title = "Дополнительные конфиги SSH"
+cmd = "grep -R -E '^(PermitRootLogin|PasswordAuthentication)' /etc/ssh/sshd_config.d/ 2>/dev/null | head -10"
+allow_fail = true
+
+[[step]]
+id = "crowdsec"
+title = "CrowdSec: состояние службы"
+cmd = "systemctl is-active crowdsec"
+allow_fail = true
+
+[[step]]
+id = "crowdsec-decisions"
+title = "CrowdSec: активные решения (блокировки)"
+cmd = "cscli decisions list"
+allow_fail = true
+
+[[step]]
+id = "openssl"
+title = "Версия OpenSSL"
+cmd = "openssl version"
+
+[[step]]
+id = "nginx"
+title = "Версия nginx"
+cmd = "nginx -v"
+allow_fail = true
+
+[[step]]
+id = "selinux"
+title = "SELinux: статус"
+cmd = "sestatus"
+allow_fail = true
+
+[[step]]
+id = "apparmor"
+title = "AppArmor: профили"
+cmd = "aa-status"
+allow_fail = true
+
+[[step]]
+id = "updates"
+title = "Последние обновления системы"
+cmd = "grep -E ' (upgrade|install) ' /var/log/dpkg.log 2>/dev/null | tail -10"
+allow_fail = true
+note = "Для RHEL-подобных используйте journalctl или историю dnf/yum — шаг помечен как необязательный."

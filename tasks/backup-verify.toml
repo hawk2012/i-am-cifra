@@ -1,0 +1,55 @@
+id = "backup-verify"
+title = "Проверка резервного копирования"
+skill = "dba-mssql-postgres-mongo"
+description = "Проверяет, что бэкапы реально снимаются и лежат: свежесть, размер, расписание, место в хранилище, ошибки заданий."
+mode = "read"
+stop_on_error = false
+notes = """
+Передача параметров:
+    python twin/twin.py run backup-verify --target <id> --var backup_dir=/backup
+
+Главный принцип: бэкап существует, только если его можно восстановить.
+Проверка «файл лежит» — не проверка. Раз в период выполняйте восстановление на тестовом
+контуре и фиксируйте RTO/RPO в отчёте.
+
+Что смотрим:
+- Свежесть: самый новый файл не старше одного цикла резервного копирования.
+- Размер: резкое падение размера — признак оборвавшегося задания.
+- Расписание: таймер systemd или задание планировщика реально включено.
+- Место: хранилище не переполнено, иначе следующий бэкап упадёт молча.
+"""
+
+[[step]]
+id = "disk"
+title = "Место в хранилище"
+cmd = "df -h -x tmpfs -x devtmpfs"
+
+[[step]]
+id = "usage"
+title = "Занято каталогом резервных копий"
+cmd = "du -sh {{backup_dir}} 2>/dev/null"
+allow_fail = true
+
+[[step]]
+id = "listing"
+title = "Последние файлы"
+cmd = "ls -lht {{backup_dir}} | head -20"
+
+[[step]]
+id = "fresh"
+title = "Файлы за последние сутки"
+cmd = "find {{backup_dir}} -maxdepth 3 -type f -mtime -1 -ls | head -20"
+allow_fail = true
+note = "Пусто за сутки — резервное копирование не выполнялось."
+
+[[step]]
+id = "timers"
+title = "Таймеры и задания резервного копирования"
+cmd = "systemctl list-timers --all --no-pager | grep -i -E 'backup|dump|archiv'"
+allow_fail = true
+
+[[step]]
+id = "journal"
+title = "Журнал заданий резервного копирования"
+cmd = "journalctl --since '24 hours ago' --no-pager | grep -i -E 'backup|dump' | tail -30"
+allow_fail = true

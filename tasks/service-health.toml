@@ -1,0 +1,52 @@
+id = "service-health"
+title = "Здоровье сервиса: юнит, контейнер, HTTP"
+skill = "linux-ops"
+description = "Проверяет конкретный сервис на хосте: состояние systemd-юнита, контейнеры, слушатели портов и HTTP-ответ health-эндпоинта. Передаются через --var service=... url=..."
+mode = "read"
+stop_on_error = false
+notes = """
+Передача параметров:
+    python twin/twin.py run service-health --target <id> --var service=nginx --var url=http://127.0.0.1/health
+
+Как читать результат:
+- systemctl is-active должен вернуть active; inactive/failed — сервис не работает.
+- curl -w показывает код ответа и время: 200 и < 1 с — норма; 5xx — ошибка приложения;
+  таймаут — смотрите сеть и бэкенд, а не сам юнит.
+- ss -tlnp: слушает ли процесс нужный порт и на каком адресе (127.0.0.1 против 0.0.0.0 —
+  частая причина «сервис жив снаружи недоступен»).
+"""
+
+[[step]]
+id = "unit-state"
+title = "Состояние systemd-юнита"
+cmd = "systemctl is-active {{service}}"
+
+[[step]]
+id = "unit-status"
+title = "Статус и последние строки юнита"
+cmd = "systemctl status {{service}} --no-pager"
+allow_fail = true
+
+[[step]]
+id = "unit-logs"
+title = "Журнал юнита за последний час"
+cmd = "journalctl -u {{service}} --since '1 hour ago' -n 60 --no-pager"
+allow_fail = true
+
+[[step]]
+id = "containers"
+title = "Контейнеры"
+cmd = "docker ps"
+allow_fail = true
+
+[[step]]
+id = "listeners"
+title = "Слушающие порты и процессы"
+cmd = "ss -tlnp | head -30"
+
+[[step]]
+id = "http"
+title = "HTTP-проверка health-эндпоинта"
+cmd = "curl -sS -o /dev/null -w 'code=%{http_code} time=%{time_total}s\\n' {{url}}"
+allow_fail = true
+note = "Ожидаем 200. 5xx — дефект приложения, таймаут — сеть или бэкенд."

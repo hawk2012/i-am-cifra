@@ -1,0 +1,44 @@
+id = "lab-smoke"
+title = "Smoke-тест двойника на локальном стенде"
+skill = "linux-ops"
+description = "Проверяет, что оркестратор исполняет команды, пишет аудит и формирует HTML-отчёт. Работает на рабочем ПК в Git Bash, без сети."
+mode = "read"
+stop_on_error = false
+notes = """
+Назначение: убедиться, что двойник живой, до выдачи ему реальных доступов.
+Запуск:
+    python twin/twin.py run lab-smoke --target local-lab
+
+Все шаги только читают. Ничего не меняют ни на ПК, ни в системе.
+"""
+
+[[step]]
+id = "os"
+title = "Операционная система"
+cmd = "uname -a"
+
+[[step]]
+id = "cwd"
+title = "Текущий каталог"
+cmd = "pwd"
+
+[[step]]
+id = "disk"
+title = "Свободное место"
+cmd = "df -h . | tail -1"
+
+[[step]]
+id = "python"
+title = "Версия Python"
+cmd = "python --version"
+
+[[step]]
+id = "git"
+title = "Версия Git"
+cmd = "git --version"
+
+[[step]]
+id = "echo"
+title = "Проверка канала вывода"
+cmd = "echo twin-ok"
+expect = "twin-ok"
